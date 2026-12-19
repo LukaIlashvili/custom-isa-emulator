@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Custom 16-Bit ISA Visualizer</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --green-bg: rgba(63, 185, 80, 0.2);
+      --amber: #d29922;
+      --amber-bg: rgba(210, 153, 34, 0.22);
+      --red: #f85149;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 15px;
+    }
+
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--green);
+    }
+
+    .badge.halted {
+      color: var(--red);
+      border-color: rgba(248, 81, 73, 0.5);
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    button {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #21262d;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) { background: #30363d; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary {
+      background: #238636;
+      border-color: rgba(240, 246, 252, 0.1);
+    }
+    button.primary:hover:not(:disabled) { background: #2ea043; }
+
+    .speed {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      grid-template-rows: auto 1fr;
+      gap: 14px;
+      padding: 14px;
+      min-height: 0;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .disasm-panel { grid-row: 1 / 3; }
+
+    .disasm-list {
+      overflow-y: auto;
+      font-family: var(--mono);
+      font-size: 13px;
+      padding: 6px 0;
+    }
+
+    .disasm-row {
+      display: grid;
+      grid-template-columns: 44px 70px 1fr;
+      gap: 8px;
+      padding: 6px 14px;
+      border-left: 3px solid transparent;
+    }
+
+    .disasm-row .addr { color: var(--muted); }
+    .disasm-row .raw { color: #79c0ff; }
+    .disasm-row.active {
+      background: rgba(88, 166, 255, 0.14);
+      border-left-color: var(--accent);
+    }
+
+    .status-strip {
+      display: flex;
+      gap: 16px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text);
+    }
+
+    .flag-on { color: var(--amber); font-weight: 700; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 13px;
+    }
+
+    th, td {
+      padding: 7px 12px;
+      text-align: left;
+      border-bottom: 1px solid rgba(48, 54, 61, 0.6);
+    }
+
+    th {
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    tr.changed {
+      background: var(--green-bg);
+      color: #aff5b4;
+    }
+
+    .mem-wrap {
+      overflow: auto;
+      padding: 12px;
+    }
+
+    .mem-grid {
+      display: grid;
+      grid-template-columns: repeat(16, minmax(46px, 1fr));
+      gap: 4px;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    .mem-cell {
+      padding: 5px 2px;
+      text-align: center;
+      border-radius: 4px;
+      background: #0d1117;
+      border: 1px solid #21262d;
+      color: var(--muted);
+    }
+
+    .mem-cell.nonzero {
+      color: var(--text);
+      border-color: #388bfd66;
+      background: rgba(56, 139, 253, 0.1);
+    }
+
+    .mem-cell.changed {
+      color: #f8e3a1;
+      background: var(--amber-bg);
+      border-color: var(--amber);
+      font-weight: 700;
+    }
+
+    .mem-addr {
+      display: block;
+      font-size: 9px;
+      color: #6e7681;
+      margin-bottom: 1px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <span>Custom 16-Bit ISA Visualizer</span>
+      <span id="status-badge" class="badge">RUNNING</span>
+    </div>
+    <div class="controls">
+      <button id="btn-step" class="primary">Step</button>
+      <button id="btn-run">Run</button>
+      <button id="btn-reset">Reset</button>
+      <label class="speed">
+        <span>Delay</span>
+        <input id="speed" type="range" min="100" max="1500" step="100" value="500" />
+        <span id="speed-val">500ms</span>
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel disasm-panel">
+      <div class="panel-header">
+        <span>Program / Disassembly</span>
+        <span id="current-text" style="font-family: var(--mono); color: var(--accent);">—</span>
+      </div>
+      <div id="disasm-list" class="disasm-list"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <span>Registers</span>
+        <div class="status-strip">
+          <span>PC: <strong id="pc-val">0</strong></span>
+          <span>ZF: <strong id="zf-val">0</strong></span>
+          <span>NF: <strong id="nf-val">0</strong></span>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Reg</th>
+            <th>Hex</th>
+            <th>Dec</th>
+            <th>Binary (16-bit)</th>
+          </tr>
+        </thead>
+        <tbody id="reg-body"></tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <span>Memory (256 Words)</span>
+        <span style="font-family: var(--mono); font-size: 11px;">0x00 – 0xFF</span>
+      </div>
+      <div class="mem-wrap">
+        <div id="mem-grid" class="mem-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let timer = null;
+    let isHalted = false;
+
+    const btnStep = document.getElementById("btn-step");
+    const btnRun = document.getElementById("btn-run");
+    const btnReset = document.getElementById("btn-reset");
+    const speedInput = document.getElementById("speed");
+    const speedVal = document.getElementById("speed-val");
+    const statusBadge = document.getElementById("status-badge");
+
+    const hex4 = (n) => "0x" + (n & 0xFFFF).toString(16).toUpperCase().padStart(4, "0");
+    const hex2 = (n) => n.toString(16).toUpperCase().padStart(2, "0");
+    const bin16 = (n) => (n & 0xFFFF).toString(2).padStart(16, "0").replace(/(.{4})/g, "$1 ").trim();
+
+    function stopRun() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      btnRun.textContent = "Run";
+    }
+
+    function render(state) {
+      isHalted = Boolean(state.halted);
+      statusBadge.textContent = isHalted ? "HALTED" : "READY";
+      statusBadge.classList.toggle("halted", isHalted);
+      btnStep.disabled = isHalted;
+      if (isHalted) stopRun();
+
+      document.getElementById("pc-val").textContent = state.pc;
+      const zf = document.getElementById("zf-val");
+      const nf = document.getElementById("nf-val");
+      zf.textContent = state.flags.ZF;
+      nf.textContent = state.flags.NF;
+      zf.className = state.flags.ZF ? "flag-on" : "";
+      nf.className = state.flags.NF ? "flag-on" : "";
+      document.getElementById("current-text").textContent = state.current_text || "—";
+
+      // Disassembly
+      const disasmList = document.getElementById("disasm-list");
+      disasmList.innerHTML = "";
+      (state.disassembly || []).forEach((row) => {
+        const div = document.createElement("div");
+        div.className = "disasm-row" + (row.addr === state.pc ? " active" : "");
+        div.innerHTML = `<span class="addr">${hex2(row.addr)}:</span><span class="raw">${row.raw}</span><span>${row.text}</span>`;
+        disasmList.appendChild(div);
+      });
+
+      // Registers
+      const regBody = document.getElementById("reg-body");
+      regBody.innerHTML = "";
+      state.regs.forEach((val, i) => {
+        const tr = document.createElement("tr");
+        if (state.last_changed_reg === i) tr.className = "changed";
+        tr.innerHTML = `<td>R${i}</td><td>${hex4(val)}</td><td>${val}</td><td>${bin16(val)}</td>`;
+        regBody.appendChild(tr);
+      });
+
+      // Memory
+      const memGrid = document.getElementById("mem-grid");
+      memGrid.innerHTML = "";
+      state.memory.forEach((val, addr) => {
+        const cell = document.createElement("div");
+        let cls = "mem-cell";
+        if (state.last_changed_mem === addr) cls += " changed";
+        else if (val !== 0) cls += " nonzero";
+        cell.className = cls;
+        cell.title = `RAM[${addr}] (0x${hex2(addr)}) = ${val} (${hex4(val)})`;
+        cell.innerHTML = `<span class="mem-addr">${hex2(addr)}</span>${val}`;
+        memGrid.appendChild(cell);
+      });
+    }
+
+    async function api(path, method = "GET") {
+      const res = await fetch(path, { method });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
+
+    async function doStep() {
+      const state = await api("/api/step", "POST");
+      render(state);
+    }
+
+    btnStep.addEventListener("click", doStep);
+
+    btnRun.addEventListener("click", () => {
+      if (timer) {
+        stopRun();
+        return;
+      }
+      if (isHalted) return;
+      btnRun.textContent = "Pause";
+      timer = setInterval(doStep, Number(speedInput.value));
+    });
+
+    btnReset.addEventListener("click", async () => {
+      stopRun();
+      const state = await api("/api/reset", "POST");
+      render(state);
+    });
+
+    speedInput.addEventListener("input", () => {
+      speedVal.textContent = `${speedInput.value}ms`;
+      if (timer) {
+        stopRun();
+        btnRun.click();
+      }
+    });
+
+    api("/api/state").then(render).catch(console.error);
+  </script>
+</body>
+</html>
