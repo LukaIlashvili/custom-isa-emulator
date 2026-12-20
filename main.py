@@ -1,10 +1,10 @@
 """
 Entry point for the Custom 16-Bit ISA Assembler, Emulator & Visualizer.
 
-    python3 main.py examples/fibonacci.asm              # assemble + open live visualizer
+    python3 main.py                                     # opens visualizer with examples/fibonacci.asm
+    python3 main.py examples/add_loop.asm               # assemble + open live visualizer
     python3 main.py examples/fibonacci.asm --headless   # assemble + run in the terminal
     python3 main.py examples/fibonacci.asm --bin out.bin
-    python3 main.py --mock                              # visualizer with built-in mock frames
 """
 
 import argparse
@@ -17,35 +17,9 @@ from assembler.parser import ParseError
 from disassembler import disassemble
 from emulator.cpu import CPU
 from emulator.memory import Memory
-from ui.visualizer import MockBackend, serve
+from ui.visualizer import CPUBackend, serve
 
-
-class CPUBackend:
-    """Adapts the CPU to the visualizer's SimulatorBackend contract."""
-
-    def __init__(self, cpu: CPU) -> None:
-        self.cpu = cpu
-        self._disassembly = [
-            {"addr": i, "raw": f"0x{word:04X}", "text": disassemble(word)}
-            for i, word in enumerate(cpu.get_program())
-        ]
-
-    def _with_disassembly(self, state: Dict[str, Any]) -> Dict[str, Any]:
-        state["disassembly"] = self._disassembly
-        state["current_text"] = disassemble(state["current_instr"])
-        return state
-
-    def get_state(self) -> Dict[str, Any]:
-        return self._with_disassembly(self.cpu.get_state())
-
-    def step(self) -> Dict[str, Any]:
-        return self._with_disassembly(self.cpu.step())
-
-    def reset(self) -> Dict[str, Any]:
-        return self._with_disassembly(self.cpu.reset())
-
-    def get_program(self) -> List[int]:
-        return self.cpu.get_program()
+DEFAULT_PROGRAM = Path(__file__).resolve().parent / "examples" / "fibonacci.asm"
 
 
 def print_listing(words: List[int]) -> None:
@@ -66,22 +40,17 @@ def print_final_state(state: Dict[str, Any]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Custom 16-Bit ISA Emulator & Visualizer")
-    parser.add_argument("program", nargs="?", help="Path to .asm source file")
-    parser.add_argument("--mock", action="store_true", help="Run visualizer with built-in mock frames")
+    parser.add_argument("program", nargs="?", help="Path to .asm source file (default: examples/fibonacci.asm)")
     parser.add_argument("--headless", action="store_true", help="Run in the terminal instead of the browser")
     parser.add_argument("--bin", metavar="PATH", help="Also write the machine code to a binary file")
     parser.add_argument("--port", type=int, default=8000, help="Local server port (default: 8000)")
     parser.add_argument("--no-browser", action="store_true", help="Do not auto-open browser tab")
     args = parser.parse_args()
 
-    if args.mock or not args.program:
-        if not args.program and not args.mock:
-            print("No .asm file provided — launching with mock backend.")
-        serve(MockBackend(), port=args.port, open_browser=not args.no_browser)
-        return
-
-    asm_path = Path(args.program)
-    if not asm_path.exists():
+    asm_path = Path(args.program) if args.program else DEFAULT_PROGRAM
+    if not args.program:
+        print(f"No .asm file provided — loading {asm_path.name}.")
+    if not asm_path.is_file():
         raise SystemExit(f"File not found: {asm_path}")
 
     try:

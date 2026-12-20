@@ -8,7 +8,8 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Protocol
 
 from emulator import alu
-from isa import MEMORY_SIZE, NUM_REGS, WORD_MASK, decode_instruction
+from emulator.memory import Memory
+from isa import NUM_REGS, WORD_MASK, decode_instruction
 
 ALU_WRITE_OPS = {"ADD", "SUB", "AND", "OR"}
 DEFAULT_MAX_STEPS = 10_000
@@ -27,36 +28,11 @@ class CPUError(Exception):
     """Runtime fault (bad opcode, PC out of program). Surfaced via state['error']."""
 
 
-class _FallbackMemory:
-    """Minimal RAM used when no memory module is injected."""
-
-    def __init__(self, size: int = MEMORY_SIZE) -> None:
-        self._cells: List[int] = [0] * size
-
-    def _check(self, addr: int) -> None:
-        if not 0 <= addr < len(self._cells):
-            raise IndexError(f"Memory address {addr} out of range 0-{len(self._cells) - 1}")
-
-    def read(self, addr: int) -> int:
-        self._check(addr)
-        return self._cells[addr]
-
-    def write(self, addr: int, value: int) -> None:
-        self._check(addr)
-        self._cells[addr] = value & WORD_MASK
-
-    def dump(self) -> List[int]:
-        return list(self._cells)
-
-    def reset(self) -> None:
-        self._cells = [0] * len(self._cells)
-
-
 class CPU:
     """16-bit CPU. Program words live in their own instruction memory, indexed by PC."""
 
     def __init__(self, memory: Optional[MemoryLike] = None, program: Optional[List[int]] = None) -> None:
-        self.memory: MemoryLike = memory if memory is not None else _FallbackMemory()
+        self.memory: MemoryLike = memory if memory is not None else Memory()
         self.program: List[int] = []
         self.regs: List[int] = [0] * NUM_REGS
         self.pc: int = 0
