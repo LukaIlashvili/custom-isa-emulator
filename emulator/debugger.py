@@ -39,6 +39,7 @@ class Debugger:
 
     def step(self) -> Dict[str, object]:
         """Execute one CPU instruction and return a state snapshot."""
+        self._sync_halted()
         if self.halted:
             return self.snapshot(reason="halted")
 
@@ -61,6 +62,7 @@ class Debugger:
         on_step: Optional[Callable[[Dict[str, object]], None]] = None,
     ) -> Dict[str, object]:
         """Run until HALT, breakpoint, or max_steps."""
+        self._sync_halted()
         skip_initial_bp = self._get_pc() in self.breakpoints and self.step_count > 0
         first_iter = True
 

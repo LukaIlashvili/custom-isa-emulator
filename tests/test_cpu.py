@@ -4,7 +4,7 @@ import unittest
 
 from emulator.cpu import CPU
 from isa import OPCODES
-from ui.visualizer import MockBackend
+from ui.visualizer import CPUBackend
 
 
 def r_type(op, rd=0, rs1=0, rs2=0):
@@ -257,15 +257,52 @@ class TestRunAndReset(unittest.TestCase):
 
 
 class TestVisualizerContract(unittest.TestCase):
-    def test_reproduces_mock_backend_frames(self):
-        mock = MockBackend()
-        frames = mock._frames
-        cpu = CPU(program=mock.get_program())
+    def test_cpu_backend_step_and_reset(self):
+        program = [
+            i_type("LDI", rd=1, imm=10),
+            i_type("LDI", rd=2, imm=5),
+            r_type("ADD", rd=2, rs1=2, rs2=1),
+            i_type("STORE", rd=2, imm=5),
+            r_type("SUB", rd=3, rs1=2, rs2=2),
+            HALT,
+        ]
+        backend = CPUBackend(CPU(program=program))
 
-        for index, expected in enumerate(frames):
-            actual = {key: cpu.get_state()[key] for key in expected}
-            self.assertEqual(actual, expected, f"frame {index} differs")
-            cpu.step()
+        state = backend.get_state()
+        self.assertEqual(state["pc"], 0)
+        self.assertEqual(state["current_text"], "LDI R1, 10")
+        self.assertEqual(len(state["disassembly"]), 6)
+
+        backend.step()  # LDI R1, 10
+        backend.step()  # LDI R2, 5
+        state = backend.step()  # ADD R2, R2, R1
+        self.assertEqual(state["regs"][2], 15)
+        self.assertEqual(state["last_changed_reg"], 2)
+
+        state = backend.step()  # STORE R2, 5
+        self.assertEqual(state["memory"][5], 15)
+        self.assertEqual(state["last_changed_mem"], 5)
+
+        state = backend.step()  # SUB R3, R2, R2
+        self.assertEqual(state["regs"][3], 0)
+        self.assertEqual(state["flags"], {"ZF": 1, "NF": 0})
+
+        state = backend.step()  # HALT
+        self.assertTrue(state["halted"])
+        self.assertIsNone(state["error"])
+
+        state = backend.reset()
+        self.assertEqual(state["pc"], 0)
+        self.assertFalse(state["halted"])
+        self.assertEqual(state["memory"][5], 0)
+
+    def test_cpu_backend_out_of_range_pc_text(self):
+        backend = CPUBackend(CPU(program=[r_type("NOP")]))
+        backend.step()
+        state = backend.step()
+        self.assertTrue(state["halted"])
+        self.assertIsNotNone(state["error"])
+        self.assertEqual(state["current_text"], "—")
 
 
 if __name__ == "__main__":

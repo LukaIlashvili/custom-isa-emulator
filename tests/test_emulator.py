@@ -8,7 +8,10 @@ can be assembled from examples/*.asm.
 import unittest
 from pathlib import Path
 
+from assembler.encoder import assemble
 from emulator.cpu import CPU
+from emulator.debugger import Debugger
+from emulator.memory import Memory
 from isa import OPCODES
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -143,6 +146,56 @@ class TestDemoPrograms(unittest.TestCase):
         self.assertTrue(state["halted"])
         self.assertEqual(state["regs"][1], 8)
         self.assertEqual(state["regs"][2], 13)
+
+
+class TestMemoryAndDebugger(unittest.TestCase):
+    def test_memory_bounds_type_and_changes(self):
+        mem = Memory()
+        mem.write(4, 0x1_002A)
+        self.assertEqual(mem.read(4), 0x002A)
+        self.assertEqual(mem.changes(), {"last_written": 4, "changed_addrs": [4]})
+        mem.clear_changes()
+        self.assertEqual(mem.changes(), {"last_written": None, "changed_addrs": []})
+        with self.assertRaises(IndexError):
+            mem.read(-1)
+        with self.assertRaises(IndexError):
+            mem.write(256, 1)
+        with self.assertRaises(TypeError):
+            mem.read(True)
+        with self.assertRaises(TypeError):
+            mem.write(0, "bad")
+        mem.reset()
+        self.assertEqual(mem.read(4), 0)
+
+    def test_debugger_breakpoints_resume_and_reset(self):
+        words = assemble("LDI R1, 1\nLDI R2, 2\nSTORE R2, 5\nHALT\n")
+        mem = Memory()
+        cpu = CPU(memory=mem, program=words)
+        dbg = Debugger(cpu, mem)
+
+        dbg.add_breakpoint(2)
+        snap = dbg.run()
+        self.assertEqual(snap["reason"], "breakpoint")
+        self.assertEqual(snap["pc"], 2)
+        self.assertEqual(mem.read(5), 0)
+
+        snap = dbg.run()
+        self.assertEqual(snap["reason"], "halted")
+        self.assertEqual(mem.read(5), 2)
+
+        dbg.reset()
+        self.assertEqual(dbg.step_count, 0)
+        self.assertFalse(dbg.halted)
+        self.assertEqual(mem.read(5), 0)
+
+    def test_debugger_step_syncs_externally_halted_cpu(self):
+        cpu = CPU(program=[HALT])
+        dbg = Debugger(cpu, cpu.memory)
+        cpu.run()
+        snap = dbg.step()
+        self.assertTrue(snap["halted"])
+        self.assertEqual(snap["reason"], "halted")
+        self.assertEqual(dbg.step_count, 0)
 
 
 if __name__ == "__main__":

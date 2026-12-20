@@ -45,11 +45,15 @@ class EncodeError(ValueError):
 
 def build_label_table(instructions: Sequence[ParsedInstruction]) -> Dict[str, int]:
     """Pass 1: map each label (case-insensitive) to its instruction address."""
-    return {
-        instr.label.upper(): address
-        for address, instr in enumerate(instructions)
-        if instr.label is not None
-    }
+    labels: Dict[str, int] = {}
+    for address, instr in enumerate(instructions):
+        if instr.label is None:
+            continue
+        key = instr.label.upper()
+        if key in labels:
+            raise EncodeError(f"Duplicate label '{instr.label}'", instr.line_number)
+        labels[key] = address
+    return labels
 
 
 def _register(operand: object) -> int:
@@ -59,7 +63,7 @@ def _register(operand: object) -> int:
 
 
 def _number(operand: object, limit: int, what: str) -> int:
-    if not isinstance(operand, int):
+    if isinstance(operand, bool) or not isinstance(operand, int):
         raise EncodeError(f"Expected {what} (0-{limit - 1}), got {operand!r}")
     if not 0 <= operand < limit:
         raise EncodeError(f"{what.capitalize()} {operand} out of range 0-{limit - 1}")
@@ -72,7 +76,7 @@ def _jump_target(operand: object, labels: Dict[str, int], program_size: int) -> 
             return labels[operand.upper()]
         except KeyError:
             raise EncodeError(f"Undefined label '{operand}'") from None
-    if isinstance(operand, int) and not 0 <= operand < program_size:
+    if not isinstance(operand, bool) and isinstance(operand, int) and not 0 <= operand < program_size:
         raise EncodeError(f"Jump target {operand} is outside the program (0-{program_size - 1})")
     return _number(operand, program_size, "a jump target")
 
@@ -131,4 +135,4 @@ def assemble(source: str) -> List[int]:
 
 def to_bytes(words: Sequence[int]) -> bytes:
     """Serialize words as a binary image: two bytes per instruction, big-endian."""
-    return b"".join(word.to_bytes(2, "big") for word in words)
+    return b"".join((word & 0xFFFF).to_bytes(2, "big") for word in words)

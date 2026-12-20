@@ -96,6 +96,14 @@ class TestEncodingErrors(unittest.TestCase):
     def test_undefined_label(self):
         self.assert_encode_error("JMP NOWHERE\nHALT", "Undefined label 'NOWHERE'")
 
+    def test_duplicate_label_case_insensitive(self):
+        self.assert_encode_error("loop: NOP\nLOOP: HALT", "Duplicate label")
+
+    def test_bool_rejected_as_number(self):
+        from assembler.encoder import _number
+        with self.assertRaises(EncodeError):
+            _number(True, 256, "an immediate")
+
     def test_error_reports_line_number(self):
         self.assert_encode_error("NOP\n\nLDI R1, 300\nHALT", "Line 3")
 
