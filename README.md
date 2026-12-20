@@ -11,8 +11,22 @@ A miniature 16-bit computer system built in Python from scratch, featuring a cus
 
 ## Quick Start
 
-### 1. Run the Visualizer (Mock Mode)
-Until the assembler and emulator modules are merged, run the UI with built-in mock frames:
+### 1. Assemble and run a program in the live visualizer
+```bash
+python3 main.py examples/fibonacci.asm
+```
 
+### 2. Assemble and run in the terminal (prints the binary listing and final registers)
+```bash
+python3 main.py examples/fibonacci.asm --headless
+python3 main.py examples/fibonacci.asm --headless --bin fibonacci.bin
+```
+
+### 3. Run the tests
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+### 4. Visualizer with built-in mock frames
 ```bash
 python3 main.py --mock
